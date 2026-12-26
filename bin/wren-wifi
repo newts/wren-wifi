@@ -1,0 +1,11 @@
+#!/bin/sh
+# Works from the source folder and when installed under PREFIX/bin.
+here=$(dirname "$(readlink -f "$0")")
+for dir in "$here/.." "$here/../lib/wren-wifi"; do
+    if [ -d "$dir/wren_wifi" ]; then
+        PYTHONPATH="$(readlink -f "$dir")${PYTHONPATH:+:$PYTHONPATH}" \
+            exec /usr/bin/python3 -m wren_wifi "$@"
+    fi
+done
+echo "wren-wifi: program files not found" >&2
+exit 1

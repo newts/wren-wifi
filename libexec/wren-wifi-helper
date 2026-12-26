@@ -1,0 +1,54 @@
+#!/usr/bin/python3 -I
+"""Root side of Wren WiFi. It does one thing: run `iw dev <if> scan`.
+
+Started once through pkexec, then reads requests on stdin, one per line:
+    scan <interface> [<MHz> ...]
+and answers each with "<exit code> <byte count>\\n" followed by iw's output.
+It exits when stdin closes, so it never outlives the app.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+IW = next((p for p in ("/usr/sbin/iw", "/sbin/iw", "/usr/bin/iw", "/bin/iw")
+           if os.access(p, os.X_OK)), None)
+
+
+def handle(words):
+    if IW is None:
+        return 127, b"The 'iw' program is not installed."
+    if len(words) < 2 or words[0] != "scan":
+        return 2, b"bad request"
+    name, freqs = words[1], words[2:]
+    # Checked against the kernel's list, so nothing else can reach iw.
+    if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,14}", name)
+            or name not in os.listdir("/sys/class/net")):
+        return 2, b"no such interface"
+    if len(freqs) > 128 or not all(re.fullmatch(r"[0-9]{4}", f) for f in freqs):
+        return 2, b"bad frequency"
+    command = [IW, "dev", name, "scan"] + (["freq"] + freqs if freqs else [])
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=60,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired:
+        return 124, b"The scan timed out."
+    return done.returncode, done.stdout
+
+
+def main():
+    out = sys.stdout.buffer
+    try:
+        out.write(b"READY\n")
+        out.flush()
+        for line in sys.stdin:
+            code, data = handle(line.split())
+            out.write(b"%d %d\n" % (code, len(data)) + data)
+            out.flush()
+    except (BrokenPipeError, KeyboardInterrupt):
+        os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

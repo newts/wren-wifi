@@ -1,0 +1,69 @@
+BSS 02:00:00:00:00:01(on wlan0) -- associated
+	freq: 2447
+	capability: ESS Privacy ShortSlotTime (0x1411)
+	signal: -58.00 dBm
+	last seen: 1500 ms ago
+	SSID: Caf\xc3\xa9 \x5c Bar
+	DS Parameter set: channel 8
+	RSN:	 * Version: 1
+		 * Pairwise ciphers: CCMP
+		 * Authentication suites: PSK SAE
+	BSS Load:
+		 * station count: 5
+		 * channel utilisation: 51/255
+	HT capabilities:
+			HT20/HT40
+	HT operation:
+		 * primary channel: 8
+		 * secondary channel offset: no secondary
+		 * STA channel width: 20 MHz
+BSS 02:00:00:00:00:02(on wlan0)
+	freq: 2412.0
+	capability: ESS Privacy (0x0011)
+	signal: -70.00 dBm
+	last seen: 0 ms ago
+	SSID: \x00\x00\x00
+	WPA:	 * Version: 1
+		 * Pairwise ciphers: TKIP CCMP
+		 * Authentication suites: PSK
+	RSN:	 * Version: 1
+		 * Pairwise ciphers: CCMP
+		 * Authentication suites: PSK
+	HT operation:
+		 * primary channel: 1
+		 * secondary channel offset: above
+		 * STA channel width: any
+BSS 02:00:00:00:00:03(on wlan0)
+	freq: 5580
+	capability: ESS Privacy (0x0011)
+	signal: -80.00 dBm
+	SSID: eighty
+	RSN:	 * Version: 1
+		 * Pairwise ciphers: CCMP
+		 * Authentication suites: IEEE 802.1X
+	HT operation:
+		 * primary channel: 116
+		 * secondary channel offset: above
+		 * STA channel width: any
+	VHT operation:
+		 * channel width: 1 (80 MHz)
+		 * center freq segment 1: 122
+		 * center freq segment 2: 0
+	Transmit Power Envelope:
+		 * Local Maximum Transmit Power For 160 MHz: 22.5 dBm
+BSS 02:00:00:00:00:04(on wlan0)
+	freq: 5180
+	capability: ESS (0x0001)
+	signal: -61.00 dBm
+	SSID: open160
+	VHT operation:
+		 * channel width: 1 (80 MHz)
+		 * center freq segment 1: 42
+		 * center freq segment 2: 50
+BSS 02:00:00:00:00:05(on wlan0)
+	freq: 2437
+	capability: ESS Privacy (0x0011)
+	signal: -90.00 dBm
+	SSID: old
+BSS 02:00:00:00:00:06(on wlan0)
+	signal: -9

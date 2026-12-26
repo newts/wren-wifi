@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Wren WiFi
+Comment=Monitor nearby WiFi networks
+Exec=wren-wifi
+Icon=wren-wifi
+Categories=Network;Monitor;GTK;
+Keywords=wifi;wireless;ssid;signal;channel;
+StartupNotify=true
