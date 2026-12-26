@@ -60,6 +60,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self.set_icon_name("wren-wifi")
         self.set_default_size(self.settings["width"], self.settings["height"])
+        if self.settings["fullscreen"] or options.fullscreen:
+            self.fullscreen()
+        self.connect("window-state-event", self._on_state)
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), self.css,
@@ -162,6 +165,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.context.show_all()
         self.context.attach_to_widget(self.view)
 
+        self.full = Gtk.CheckMenuItem(label="_Full screen", use_underline=True)
+        self.full.set_active(self.settings["fullscreen"]
+                             or self.options.fullscreen)
+        add(menu("_View"), "", self._set_fullscreen, "F11", self.full)
+
         theme_menu = menu("_Theme")
         first = None
         for theme in themes.THEMES.values():
@@ -261,6 +269,22 @@ class MainWindow(Gtk.ApplicationWindow):
         value = model[row][which]
         # Negative means that the access point does not say.
         cell.set_property("text", "-" if value < 0 else f"{value:.0f}")
+
+    # ---- full screen ----------------------------------------------------
+
+    def _set_fullscreen(self):
+        """Hides the desktop's panels and title bar, here and in telemetry."""
+        for window in [self, *self.telemetry.values()]:
+            if self.full.get_active():
+                window.fullscreen()
+            else:
+                window.unfullscreen()
+
+    def _on_state(self, _window, event):
+        # The desktop can change it too; keep the menu's tick right.
+        if event.changed_mask & Gdk.WindowState.FULLSCREEN:
+            self.full.set_active(
+                bool(event.new_window_state & Gdk.WindowState.FULLSCREEN))
 
     # ---- theme ----------------------------------------------------------
 
@@ -500,6 +524,8 @@ class MainWindow(Gtk.ApplicationWindow):
             self.telemetry[net.key] = window
             window.connect("destroy", self._on_telemetry_closed)
             window.show_all()
+            if self.full.get_active():
+                window.fullscreen()
             # Go fast at once when that needs no password prompt.
             if self.scanner.running and self.scanner.helper.ready:
                 window.request(START_SPEED)
@@ -609,7 +635,8 @@ class MainWindow(Gtk.ApplicationWindow):
         settings.save(self.settings)
 
     def _on_close(self, *_args):
-        if not self.is_maximized():
+        self.settings["fullscreen"] = self.full.get_active()
+        if not self.is_maximized() and not self.full.get_active():
             self.settings["width"], self.settings["height"] = self.get_size()
         self._save()
         self.focus = None

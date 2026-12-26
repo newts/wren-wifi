@@ -8,7 +8,7 @@ from collections import deque
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from .charts import HistoryChart, Tracker  # noqa: E402
 from .dialogs import choose_file, message  # noqa: E402
@@ -94,6 +94,11 @@ class TelemetryWindow(Gtk.Window):
         for widget in (Gtk.Label(label="Scan speed"), self.slower,
                        self.speed_label, self.faster, self.rate):
             speed_bar.pack_start(widget, False, False, 0)
+        close = Gtk.Button(label="Close")
+        close.set_tooltip_text("Escape")
+        close.connect("clicked", lambda _b: self.close())
+        speed_bar.pack_end(close, False, False, 0)
+        self.connect("key-press-event", self._on_key)
         self.details = Gtk.Label(xalign=0, wrap=True, selectable=True)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=8)
@@ -109,6 +114,12 @@ class TelemetryWindow(Gtk.Window):
         self.set_focus(self.faster)
         timer = GLib.timeout_add(1000, self._show_rate)
         self.connect("destroy", lambda _w: GLib.source_remove(timer))
+
+    def _on_key(self, _window, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        return False
 
     def _step(self, change):
         speed = max(0, min(len(SPEEDS) - 1, self.speed + change))

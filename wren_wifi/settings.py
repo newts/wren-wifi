@@ -4,7 +4,7 @@ import json
 import os
 
 DEFAULTS = {"theme": "dark", "mode": "normal", "hunt": "1, 6, 11",
-            "admin": False, "age_out": False, "interface": "",
+            "admin": False, "age_out": False, "fullscreen": False, "interface": "",
             "width": 1180, "height": 680}
 
 

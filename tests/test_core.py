@@ -2,6 +2,7 @@ import datetime
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 
 from wren_wifi import channels, files, iwparse, oui, scanner, themes
@@ -143,6 +144,50 @@ class Helper(unittest.TestCase):
             scanner.check(240, "command failed: Device or resource busy (-16)")
         with self.assertRaisesRegex(scanner.ScanError, "down"):
             scanner.check(156, "command failed: Network is down (-100)")
+
+
+class Permission(unittest.TestCase):
+    """Several workers around one password prompt."""
+
+    def run_with(self, script, workers=3):
+        with tempfile.TemporaryDirectory() as folder:
+            log = os.path.join(folder, "log")
+            fake = os.path.join(folder, "elevate")
+            with open(fake, "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\necho x >> {log}\nsleep 0.4\n{script}\n")
+            os.chmod(fake, 0o755)
+            old = scanner.os.environ.get("WREN_ELEVATE")
+            os.environ["WREN_ELEVATE"] = fake
+            helper, results = scanner.Helper(), []
+
+            def work():
+                try:
+                    helper.request("nosuch0", [], threading.Event())
+                except scanner.ScanError as error:
+                    results.append(str(error))
+            try:
+                threads = [threading.Thread(target=work) for _ in range(workers)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(10)
+            finally:
+                helper.close()
+                if old is None:
+                    del os.environ["WREN_ELEVATE"]
+                else:
+                    os.environ["WREN_ELEVATE"] = old
+            with open(log, encoding="utf-8") as f:
+                return len(f.readlines()), results
+
+    @unittest.skipIf(os.geteuid() == 0, "root needs no permission")
+    def test_one_prompt(self):
+        prompts, results = self.run_with('exec "$@"')
+        self.assertEqual((prompts, results),
+                         (1, ["The interface is gone."] * 3))
+        prompts, results = self.run_with("exit 126")
+        self.assertEqual((prompts, results),
+                         (1, ["Administrator permission was not given."] * 3))
 
 
 class Vendors(unittest.TestCase):

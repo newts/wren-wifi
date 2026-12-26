@@ -80,6 +80,9 @@ class Helper:
     def __init__(self):
         self.process = None
         self.ready = False
+        self.refusals = 0
+        # Held for a whole request and answer, and while asking permission.
+        self.lock = threading.Lock()
 
     def _start(self):
         elevate = shlex.split(os.environ.get("WREN_ELEVATE", "pkexec"))
@@ -87,13 +90,29 @@ class Helper:
             elevate = []
         elif not elevate or not shutil.which(elevate[0], path=_ENV["PATH"]):
             raise ScanError("Administrator scanning needs 'pkexec' (polkit).")
-        self.process = subprocess.Popen(
+        process = self.process = subprocess.Popen(
             elevate + [helper_path()], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        if self.process.stdout.readline() != b"READY\n":
+        if process.stdout.readline() != b"READY\n":
+            self.refusals += 1
             self.close()
             raise ScanError("Administrator permission was not given.")
         self.ready = True
+
+    def request(self, interface, freqs, stop):
+        """Networks, or None when stopped first. Workers queue here, so
+        pressing buttons during the password prompt does not open another."""
+        refusals = self.refusals
+        with self.lock:
+            if stop.is_set():
+                return None
+            if refusals != self.refusals:
+                raise ScanError("Administrator permission was not given.")
+            if self.process is None:
+                self._start()
+            if stop.is_set():
+                return None
+            return self.scan(interface, freqs)
 
     def scan(self, interface, freqs):
         if self.process is None:
@@ -140,23 +159,25 @@ class Scanner:
     def start(self, interface, freqs=(), admin=False, period=None):
         """period: aim for one scan every so many seconds, instead of
         resting PAUSE seconds after each."""
-        self.stop()
+        # Once permission is there, use it for everything: NetworkManager can
+        # keep serving old results for a while after somebody else's scans.
+        admin = (admin or bool(freqs) or os.geteuid() == 0
+                 or self.helper.ready)
+        self.stop(keep_prompt=admin)
         self.token += 1
         self._stop = threading.Event()
-        admin = admin or bool(freqs) or os.geteuid() == 0
         threading.Thread(
             target=self._work, daemon=True,
             args=(self.token, self._stop, self.helper, interface,
                   list(freqs), admin, period)).start()
 
-    def stop(self):
+    def stop(self, keep_prompt=False):
         if self._stop:
             self._stop.set()
             self._stop = None
-            # A worker may still be using the pipe, or waiting on a password
-            # prompt. Let it finish with its own helper and give a new run a
-            # clean one only if this one never got permission.
-            if self.helper.process and not self.helper.ready:
+            # Nobody needs the answer to an open password prompt any more.
+            if (self.helper.process and not self.helper.ready
+                    and not keep_prompt):
                 self.helper.close()
                 self.helper = Helper()
 
@@ -164,20 +185,13 @@ class Scanner:
         self.stop()
         self.helper.close()
 
-    _lock = threading.Lock()
-
     def _work(self, token, stop, helper, interface, freqs, admin, period):
         busy = 0
         while not stop.is_set():
             began = time.monotonic()
             try:
-                if admin and helper.ready:
-                    with self._lock:    # a previous run may be mid-scan
-                        if stop.is_set():
-                            return
-                        found = helper.scan(interface, freqs)
-                elif admin:
-                    found = helper.scan(interface, freqs)
+                if admin:
+                    found = helper.request(interface, freqs, stop)
                 else:
                     found = self._standard(interface, stop)
                 busy = 0

@@ -55,7 +55,7 @@ change it before you approve it. The system-wide install does not have that gap.
 
 ## Keys
 
-F5 start/stop, Ctrl+T telemetry, Ctrl+C copy, Delete remove, Ctrl+L clear,
+F11 full screen (remembered), Escape close telemetry, F5 start/stop, Ctrl+T telemetry, Ctrl+C copy, Delete remove, Ctrl+L clear,
 Ctrl+Q quit.
 
 ## Tests

@@ -16,6 +16,8 @@ def main(argv=None):
     parser.add_argument("-s", "--scan", action="store_true",
                         help="start scanning right away")
     parser.add_argument("-t", "--theme", choices=list(themes.THEMES))
+    parser.add_argument("-f", "--fullscreen", action="store_true",
+                        help="start in full screen (F11 switches it)")
     parser.add_argument("--version", action="version", version=__version__)
     options = parser.parse_args(argv)
 
