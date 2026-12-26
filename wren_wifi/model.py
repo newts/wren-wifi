@@ -1,7 +1,6 @@
 """The network record and the list of everything seen so far."""
 
 import datetime
-from collections import deque
 from dataclasses import dataclass, field
 
 from .channels import band_of, to_channel
@@ -80,18 +79,12 @@ class Network:
 class NetworkList:
     """All known networks, merged across scans."""
 
-    HISTORY = 120       # seconds of signal history kept for each network
-
     def __init__(self):
         self.items = {}
-        self.history = {}       # key -> deque of (timestamp, dBm)
-        self.newest = 0.0       # time of the latest reading of any network
         self._next_color = 0
 
     def clear(self):
         self.items.clear()
-        self.history.clear()
-        self.newest = 0.0
         self._next_color = 0
 
     def merge(self, networks):
@@ -111,21 +104,10 @@ class NetworkList:
                 net.strongest = max(old.strongest, net.strongest)
                 net.ssid = net.ssid or old.ssid
             self.items[net.key] = net
-            self._remember(net)
             fresh.append(net)
         return fresh
 
-    def _remember(self, net):
-        when = net.last_seen.timestamp()
-        self.newest = max(self.newest, when)
-        points = self.history.setdefault(net.key, deque())
-        points.append((when, net.signal))
-        # Keep one older point, so the line reaches the edge of the graph.
-        while len(points) > 1 and points[1][0] < self.newest - self.HISTORY:
-            points.popleft()
-
     def remove(self, key):
-        self.history.pop(key, None)
         return self.items.pop(key, None)
 
     def expired(self, max_age, now=None):

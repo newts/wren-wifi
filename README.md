@@ -7,7 +7,7 @@ it only does WiFi: no Bluetooth, GPS, maps, spectrum, remote agent or Falcon.
 ## What it does
 
 - Lists nearby networks: MAC, vendor, SSID, security, channel, signal, width,
-  channel use, stations and a 2-minute RSSI graph. Click a heading to sort.
+  channel use, stations and an RSSI bar. Click a heading to sort.
 - Draws channel use for 2.4 and 5 GHz, and 6 GHz once something is heard there.
   Hover for details, click to select, double-click for telemetry.
 - Telemetry window for one network: cipher, first and last seen, signal history, tracker rings, a sample

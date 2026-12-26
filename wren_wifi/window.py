@@ -11,7 +11,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import __version__, files, oui, settings, themes  # noqa: E402
 from .channels import parse_hunt_list  # noqa: E402
-from .charts import ChannelChart, SparkCell  # noqa: E402
+from .charts import ChannelChart, SignalCell  # noqa: E402
 from .dialogs import choose_file, message  # noqa: E402
 from .model import NetworkList  # noqa: E402
 from .scanner import Scanner, interfaces  # noqa: E402
@@ -239,13 +239,14 @@ class MainWindow(Gtk.ApplicationWindow):
             self.view.append_column(column)
             if title in TIPS:
                 column.get_button().set_tooltip_text(TIPS[title])
-        self.spark = SparkCell(self.networks, self.theme)
-        graph = Gtk.TreeViewColumn("RSSI, last 2 minutes", self.spark, key=KEY)
-        graph.set_resizable(True)
-        graph.set_expand(True)
-        self.view.append_column(graph)
-        graph.get_button().set_tooltip_text(
-            "Signal over the last 2 minutes, from -95 (bottom) to -30 dBm (top)")
+        self.bars = SignalCell(self.networks, self.theme)
+        bar = Gtk.TreeViewColumn("RSSI", self.bars, key=KEY)
+        bar.set_resizable(True)
+        bar.set_expand(True)
+        bar.set_sort_column_id(SIGNAL)
+        self.view.append_column(bar)
+        bar.get_button().set_tooltip_text(
+            "Latest signal strength; a full bar is -30 dBm or better")
         self.view.get_selection().connect("changed", self._on_select)
         self.view.connect("row-activated", lambda *_a: self.open_telemetry())
         self.view.connect("button-press-event", self._on_table_button)
@@ -270,7 +271,7 @@ class MainWindow(Gtk.ApplicationWindow):
         gtk.set_property("gtk-theme-name", "Adwaita")
         gtk.set_property("gtk-application-prefer-dark-theme", self.theme.dark)
         self.css.load_from_data(themes.css(self.theme).encode())
-        self.spark.theme = self.theme
+        self.bars.theme = self.theme
         for chart in self.charts.values():
             chart.set_theme(self.theme)
         for window in self.telemetry.values():
@@ -430,7 +431,6 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _draw(self):
         self.drawn = time.monotonic()
-        self.view.queue_draw()      # the graphs move even without new values
         networks = list(self.networks.items.values())
         for chart in self.charts.values():
             chart.show(networks, self.selected)

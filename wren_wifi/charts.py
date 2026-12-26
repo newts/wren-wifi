@@ -229,12 +229,10 @@ class ChannelChart(Chart):
         return True
 
 
-class SparkCell(Gtk.CellRenderer):
-    """A small signal graph for one table row. Time runs to the right edge,
-    so the line of a network that is no longer heard drifts to the left."""
+class SignalCell(Gtk.CellRenderer):
+    """A bar for one table row: the longer, the stronger the last reading."""
 
     TOP_DBM, BOTTOM_DBM = -30, -95
-    MAX_GAP = 45        # seconds without a reading before the line breaks
 
     key = GObject.Property(type=str, default="")
 
@@ -249,44 +247,27 @@ class SparkCell(Gtk.CellRenderer):
     def do_get_preferred_height(self, _widget):
         return 26, 26
 
+    @classmethod
+    def share(cls, dbm):
+        """How much of the bar to fill, 0 to 1. Never quite empty."""
+        share = (dbm - cls.BOTTOM_DBM) / (cls.TOP_DBM - cls.BOTTOM_DBM)
+        return max(0.02, min(1.0, share))
+
     def do_render(self, cr, _widget, _background, area, flags):
         net = self.networks.items.get(self.key)
-        points = self.networks.history.get(self.key)
-        if not net or not points:
+        if not net:
             return
         t = self.theme
-        left, right = area.x + 3, area.x + area.width - 5
-        top, bottom = area.y + 3, area.y + area.height - 3
-        start = self.networks.newest - self.networks.HISTORY
-
-        def place(when, dbm):
-            dbm = max(self.BOTTOM_DBM, min(self.TOP_DBM, dbm))
-            share = (self.TOP_DBM - dbm) / (self.TOP_DBM - self.BOTTOM_DBM)
-            return (left + (when - start) / self.networks.HISTORY * (right - left),
-                    top + share * (bottom - top))
-
-        cr.save()
-        cr.rectangle(area.x, area.y, area.width, area.height)
-        cr.clip()
-        cr.set_line_width(1)
-        cr.set_source_rgb(*rgb(t.grid))
-        cr.move_to(left, bottom + 0.5)
-        cr.line_to(right, bottom + 0.5)
-        cr.stroke()
         selected = flags & Gtk.CellRendererState.SELECTED
-        cr.set_source_rgb(*rgb(t.on_accent if selected
-                               else trace(t, net.color_index)))
-        cr.set_line_width(2)
-        cr.set_line_join(cairo.LINE_JOIN_ROUND)
-        previous = None
-        for when, dbm in points:
-            if previous is None or when - previous > self.MAX_GAP:
-                cr.move_to(*place(when, dbm))
-            else:
-                cr.line_to(*place(when, dbm))
-            previous = when
-        cr.stroke()
-        cr.arc(*place(*points[-1]), 2.5, 0, 2 * math.pi)
+        x, width = area.x + 4, area.width - 8
+        height = 12
+        y = area.y + (area.height - height) // 2
+        cr.save()
+        cr.rectangle(x, y, width, height)
+        cr.set_source_rgb(*rgb(t.surface if selected else t.grid))
+        cr.fill()
+        cr.rectangle(x, y, width * self.share(net.signal), height)
+        cr.set_source_rgb(*rgb(trace(t, net.color_index)))
         cr.fill()
         cr.restore()
 
