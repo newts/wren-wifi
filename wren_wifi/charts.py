@@ -138,9 +138,10 @@ class ChannelChart(Chart):
         for channel in self.ticks:
             freq = to_freq(channel, self.band)
             x = left + (freq - self.low) / (self.high - self.low) * (right - left)
-            if x - last < 22:
+            half = self.layout(str(channel)).get_pixel_size()[0] / 2
+            if x - half < last + 5:     # would touch the previous number
                 continue
-            last = x
+            last = x + half
             cr.set_source_rgb(*rgb(t.border))
             cr.move_to(x, bottom)
             cr.line_to(x, bottom + 4)

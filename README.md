@@ -4,6 +4,15 @@ A small GTK 3 WiFi monitor for Raspberry Pi and general Linux desktops. Its
 screens follow [Sparrow-WiFi](https://github.com/ghostop14/sparrow-wifi), but
 it only does WiFi: no Bluetooth, GPS, maps, spectrum, remote agent or Falcon.
 
+| Dark | Red |
+|---|---|
+| ![Main screen, Dark theme](docs/dark.png) | ![Main screen, Red theme](docs/red.png) |
+| **Green, following one network** | **Light high contrast** |
+| ![Telemetry window, Green theme](docs/green.png) | ![Main screen, Light high contrast theme](docs/light.png) |
+
+Other networks' names are scrambled and blurred here, and all MAC addresses
+are made up.
+
 ## What it does
 
 - Lists nearby networks: MAC, vendor, SSID, security, channel, signal, width,
