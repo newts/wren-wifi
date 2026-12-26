@@ -29,11 +29,14 @@ def handle(words):
     if len(freqs) > 128 or not all(re.fullmatch(r"[0-9]{4}", f) for f in freqs):
         return 2, b"bad frequency"
     command = [IW, "dev", name, "scan"] + (["freq"] + freqs if freqs else [])
+    # iw now and then misses the kernel's "scan finished" message and would
+    # wait forever. One channel normally takes about 0.1 s, a sweep 3 to 6 s.
+    limit = min(15, 1 + 0.3 * len(freqs)) if freqs else 15
     try:
-        done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=60,
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=limit,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except subprocess.TimeoutExpired:
-        return 124, b"The scan timed out."
+        return 124, b"The scan timed out (-16)"      # reported as busy: try again
     return done.returncode, done.stdout
 
 

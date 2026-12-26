@@ -2,6 +2,7 @@
 
 import datetime
 import threading
+import time
 
 import gi
 
@@ -10,29 +11,27 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import __version__, files, oui, settings, themes  # noqa: E402
 from .channels import parse_hunt_list  # noqa: E402
-from .charts import ChannelChart  # noqa: E402
+from .charts import ChannelChart, SparkCell  # noqa: E402
 from .dialogs import choose_file, message  # noqa: E402
 from .model import NetworkList  # noqa: E402
 from .scanner import Scanner, interfaces  # noqa: E402
-from .telemetry import TelemetryWindow  # noqa: E402
+from .telemetry import START_SPEED, TelemetryWindow  # noqa: E402
 
 AGE_LIMIT = datetime.timedelta(minutes=3)
 
 # Column ids in the list store
-(KEY, SWATCH, COLOR, MAC, VENDOR, SSID, SECURITY, CIPHER, CHANNEL_TEXT, CHANNEL,
- FREQ, SIGNAL, WIDTH, UTIL, STATIONS, LAST, FIRST, WEIGHT) = range(18)
-TYPES = (str, str, str, str, str, str, str, str, str, int,
-         int, int, int, float, int, float, float, int)
+(KEY, SWATCH, COLOR, MAC, VENDOR, SSID, SECURITY, CHANNEL_TEXT, CHANNEL,
+ FREQ, SIGNAL, WIDTH, UTIL, STATIONS, WEIGHT) = range(15)
+TYPES = (str, str, str, str, str, str, str, str, int,
+         int, int, int, float, int, int)
 
 # title, text column, sort column, align right, width in characters
 COLUMNS = (
     ("MAC address", MAC, MAC, False, 0), ("Vendor", VENDOR, VENDOR, False, 9),
     ("SSID", SSID, SSID, False, 16), ("Security", SECURITY, SECURITY, False, 0),
-    ("Cipher", CIPHER, CIPHER, False, 0),
     ("Chan", CHANNEL_TEXT, CHANNEL, True, 0), ("MHz", FREQ, FREQ, True, 0),
     ("dBm", SIGNAL, SIGNAL, True, 0), ("Width", WIDTH, WIDTH, True, 0),
     ("Use %", UTIL, UTIL, True, 0), ("Stns", STATIONS, STATIONS, True, 0),
-    ("Last seen", LAST, LAST, False, 0), ("First seen", FIRST, FIRST, False, 0),
 )
 TIPS = {"dBm": "Signal strength; closer to 0 is stronger",
         "Use %": "How busy the access point says its channel is",
@@ -50,6 +49,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.networks = NetworkList()
         self.rows = {}              # key -> row in the store
         self.telemetry = {}         # key -> window
+        self.focus = None           # telemetry window that has the adapter
+        self.resume = False         # go back to the main scan after that?
+        self.drawn = 0.0
         self.vendors = {}
         self.selected = None
         self.scanner = Scanner(
@@ -228,15 +230,22 @@ class MainWindow(Gtk.ApplicationWindow):
                 cell.set_property("ellipsize", Pango.EllipsizeMode.END)
                 cell.set_property("width-chars", chars)
             column = Gtk.TreeViewColumn(title, cell, text=text, weight=WEIGHT)
-            if text in (UTIL, STATIONS, LAST, FIRST):
+            if text in (UTIL, STATIONS):
                 column.set_cell_data_func(cell, self._format, text)
             column.set_sort_column_id(sort)
             column.set_resizable(True)
-            column.set_expand(text in (SSID, VENDOR))
+            column.set_expand(text == SSID)
             column.set_alignment(1 if right else 0)
             self.view.append_column(column)
             if title in TIPS:
                 column.get_button().set_tooltip_text(TIPS[title])
+        self.spark = SparkCell(self.networks, self.theme)
+        graph = Gtk.TreeViewColumn("RSSI, last 2 minutes", self.spark, key=KEY)
+        graph.set_resizable(True)
+        graph.set_expand(True)
+        self.view.append_column(graph)
+        graph.get_button().set_tooltip_text(
+            "Signal over the last 2 minutes, from -95 (bottom) to -30 dBm (top)")
         self.view.get_selection().connect("changed", self._on_select)
         self.view.connect("row-activated", lambda *_a: self.open_telemetry())
         self.view.connect("button-press-event", self._on_table_button)
@@ -249,15 +258,8 @@ class MainWindow(Gtk.ApplicationWindow):
     @staticmethod
     def _format(_column, cell, model, row, which):
         value = model[row][which]
-        if which in (LAST, FIRST):
-            when = datetime.datetime.fromtimestamp(value)
-            today = when.date() == datetime.date.today()
-            text = when.strftime("%H:%M:%S" if today else "%Y-%m-%d %H:%M")
-        elif value < 0:
-            text = "-"              # the access point does not say
-        else:
-            text = f"{value:.0f}"
-        cell.set_property("text", text)
+        # Negative means that the access point does not say.
+        cell.set_property("text", "-" if value < 0 else f"{value:.0f}")
 
     # ---- theme ----------------------------------------------------------
 
@@ -268,6 +270,7 @@ class MainWindow(Gtk.ApplicationWindow):
         gtk.set_property("gtk-theme-name", "Adwaita")
         gtk.set_property("gtk-application-prefer-dark-theme", self.theme.dark)
         self.css.load_from_data(themes.css(self.theme).encode())
+        self.spark.theme = self.theme
         for chart in self.charts.values():
             chart.set_theme(self.theme)
         for window in self.telemetry.values():
@@ -323,12 +326,47 @@ class MainWindow(Gtk.ApplicationWindow):
             except ValueError as error:
                 message(self, "Check the channel list", str(error))
                 return
+        self._end_focus()
         self.scanner.start(name, freqs, self.admin.get_active())
         self.say(f"Scanning on {name}...")
         self._sync()
         self._save()
 
+    def _end_focus(self):
+        window, self.focus = self.focus, None
+        if window:
+            window.show_speed(0)
+
+    def _on_speed(self, window, speed, period):
+        """A telemetry window asks for the adapter, or gives it back."""
+        if speed == 0:
+            if window is self.focus:
+                self._end_focus()
+                if self.resume:
+                    self.start()
+                else:
+                    self.stop()
+            return
+        name = self.interface.get_active_text()
+        net = self.networks.items.get(window.key)
+        if not name or net is None:
+            message(window, "Cannot scan this network",
+                    "It is no longer in the list." if name
+                    else "No WiFi interface found.")
+            return
+        if self.focus is None:
+            self.resume = self.scanner.running
+        elif self.focus is not window:
+            self._end_focus()
+        self.focus = window
+        self.scanner.start(name, [net.frequency], True, period)
+        window.show_speed(speed)
+        self.say(f"Following {net.name} on channel {net.channel}. "
+                 "Other channels are paused.")
+        self._sync()
+
     def stop(self):
+        self._end_focus()
         self.scanner.stop()
         self.say(f"Stopped. {len(self.networks.items)} networks in the list.")
         self._sync()
@@ -348,12 +386,21 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_result(self, token, networks):
         if token == self.scanner.token and self.scanner.running:
             self.add_networks(networks)
+            if self.focus:
+                return
             now = datetime.datetime.now()
             self.say(f"Last scan {now:%H:%M:%S}: {len(networks)} networks heard, "
                      f"{len(self.networks.items)} in the list.")
 
     def _on_error(self, token, text):
         if token == self.scanner.token and self.scanner.running:
+            if self.focus:
+                # Only the fast scan failed, say because no password was
+                # given. Carry on with what was running before it.
+                window = self.focus
+                window.request(0)
+                message(window, "Could not scan faster", text)
+                return
             self.stop()
             self.say("Scanning stopped: " + text.splitlines()[0])
             message(self, "Scanning stopped", text)
@@ -365,10 +412,9 @@ class MainWindow(Gtk.ApplicationWindow):
             net.vendor = net.vendor or oui.lookup(self.vendors, net.bssid)
             values = [
                 net.key, "\u25cf", self._color(net), net.bssid, net.vendor,
-                net.name, net.security, net.cipher, net.channel_text,
+                net.name, net.security, net.channel_text,
                 net.channel, net.frequency, net.signal, net.width,
-                net.utilization, net.stations, net.last_seen.timestamp(),
-                net.first_seen.timestamp(),
+                net.utilization, net.stations,
                 Pango.Weight.BOLD if net.associated else Pango.Weight.NORMAL]
             row = self.rows.get(net.key)
             if row is None:
@@ -378,9 +424,13 @@ class MainWindow(Gtk.ApplicationWindow):
             if net.key in self.telemetry:
                 self.telemetry[net.key].add_sample(net)
         self._expire()
-        self._draw()
+        # Ten full redraws a second would only keep a small Pi busy.
+        if not self.focus or time.monotonic() - self.drawn > 0.5:
+            self._draw()
 
     def _draw(self):
+        self.drawn = time.monotonic()
+        self.view.queue_draw()      # the graphs move even without new values
         networks = list(self.networks.items.values())
         for chart in self.charts.values():
             chart.show(networks, self.selected)
@@ -393,8 +443,10 @@ class MainWindow(Gtk.ApplicationWindow):
             self.store.remove(row)
 
     def _expire(self):
-        # While stopped nothing can be seen again, so keep the list as it is.
-        if self.age_out.get_active() and self.scanner.running:
+        # While stopped, or listening to one channel, other networks cannot be
+        # seen again, so keep the list as it is.
+        if (self.age_out.get_active() and self.scanner.running
+                and not self.focus):
             for key in self.networks.expired(AGE_LIMIT):
                 self._drop(key)
             self._draw()
@@ -444,13 +496,24 @@ class MainWindow(Gtk.ApplicationWindow):
             return None
         window = self.telemetry.get(net.key)
         if window is None:
-            window = TelemetryWindow(self, self.theme, net)
+            window = TelemetryWindow(self, self.theme, net, self._on_speed)
             self.telemetry[net.key] = window
-            window.connect("destroy",
-                           lambda w: self.telemetry.pop(w.key, None))
+            window.connect("destroy", self._on_telemetry_closed)
             window.show_all()
+            # Go fast at once when that needs no password prompt.
+            if self.scanner.running and self.scanner.helper.ready:
+                window.request(START_SPEED)
         window.present()
         return window
+
+    def _on_telemetry_closed(self, window):
+        self.telemetry.pop(window.key, None)
+        if window is self.focus:
+            self.focus = None
+            if self.resume:
+                self.start()
+            else:
+                self.stop()
 
     def _copy(self):
         # Ctrl+C in the channel box should still copy from the box.
@@ -549,6 +612,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if not self.is_maximized():
             self.settings["width"], self.settings["height"] = self.get_size()
         self._save()
+        self.focus = None
         self.scanner.close()
         for window in list(self.telemetry.values()):
             window.destroy()

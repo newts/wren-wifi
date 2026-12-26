@@ -83,6 +83,16 @@ class Merging(unittest.TestCase):
         self.assertEqual((net.signal, net.strongest, net.ssid, net.first_seen),
                          (-70, -50, "a", NOW))
 
+    def test_history(self):
+        known = NetworkList()
+        for second in range(0, 300, 10):
+            known.merge([self.net(second, -50 - second // 10)])
+        points = known.history["m"]
+        self.assertEqual(points[-1][1], -79)
+        self.assertEqual(points[-1][0] - points[0][0], 130)
+        known.remove("m")
+        self.assertEqual(known.history, {})
+
     def test_expired(self):
         known = NetworkList()
         known.merge([self.net(0, -50)])

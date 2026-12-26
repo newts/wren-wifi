@@ -6,12 +6,13 @@ it only does WiFi: no Bluetooth, GPS, maps, spectrum, remote agent or Falcon.
 
 ## What it does
 
-- Lists nearby networks: MAC, vendor, SSID, security, cipher, channel, signal,
-  width, channel use, stations, first and last seen. Click a heading to sort.
+- Lists nearby networks: MAC, vendor, SSID, security, channel, signal, width,
+  channel use, stations and a 2-minute RSSI graph. Click a heading to sort.
 - Draws channel use for 2.4 and 5 GHz, and 6 GHz once something is heard there.
   Hover for details, click to select, double-click for telemetry.
-- Telemetry window for one network: signal history, tracker rings, a sample
-  table, CSV export and streaming save.
+- Telemetry window for one network: cipher, first and last seen, signal history, tracker rings, a sample
+  table, CSV export and streaming save. **Slower** and **Faster** choose up to
+  10 scans a second, by listening to that network's channel only.
 - **Normal** mode sweeps every channel. **Hunt** mode scans only the channels
   you list (`1, 6, 36-48, 5180`, 6 GHz as `6g5`) for quicker updates.
 - Imports and exports CSV and JSON in Sparrow-WiFi's layout, and imports saved
@@ -44,8 +45,8 @@ saved scan to open.
 ## Permissions
 
 The window never needs root. Normal mode asks NetworkManager to scan, which
-takes some seconds per sweep. Hunt mode, and **Scan > Administrator scanning**,
-start `libexec/wren-wifi-helper` through `pkexec`, which asks for a password.
+takes some seconds per sweep. Hunt mode, the faster telemetry
+speeds and **Scan > Administrator scanning** start `libexec/wren-wifi-helper` through `pkexec`, which asks for a password.
 That helper can only run `iw dev <interface> scan`, and exits with the app.
 Without NetworkManager, turn on Administrator scanning.
 

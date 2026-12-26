@@ -2,6 +2,8 @@
 
 import csv
 import re
+import time
+from collections import deque
 
 import gi
 
@@ -13,15 +15,23 @@ from .dialogs import choose_file, message  # noqa: E402
 
 HEADER = ["macAddr", "SSID", "Strength", "Timestamp"]
 MAX_ROWS = 5000
+# Label and seconds between scans. The first follows the main window's scan;
+# the others make the adapter listen to this network's channel only.
+SPEEDS = (("Normal", None), ("1 per second", 1.0), ("2 per second", 0.5),
+          ("5 per second", 0.2), ("10 per second", 0.1))
+START_SPEED = 3
 
 
 class TelemetryWindow(Gtk.Window):
-    def __init__(self, parent, theme, net):
+    def __init__(self, parent, theme, net, on_speed):
         super().__init__(title=f"Telemetry - {net.name}")
         self.set_icon_name("wren-wifi")
         self.set_default_size(860, 560)
         self.set_transient_for(parent)
         self.key = net.key
+        self.on_speed = on_speed        # (window, seconds or None)
+        self.speed = 0
+        self.arrivals = deque(maxlen=20)
         self.stream = None
         self.levels = [0, 0, 0, 0]      # count, sum, min, max
 
@@ -68,19 +78,79 @@ class TelemetryWindow(Gtk.Window):
         table.add(view)
         self.scroll = table.get_vadjustment()
 
+        self.slower = Gtk.Button(label="\u2212 Slower")
+        self.faster = Gtk.Button(label="+ Faster")
+        self.slower.set_tooltip_text(
+            "Scan less often. The slowest step goes back to the main scan.")
+        self.faster.set_tooltip_text(
+            "Scan only this network's channel, more often. The main list pauses "
+            "for other channels, and your own WiFi may slow down.")
+        self.slower.connect("clicked", lambda _b: self._step(-1))
+        self.faster.connect("clicked", lambda _b: self._step(1))
+        self.speed_label = Gtk.Label(width_chars=13)
+        self.rate = Gtk.Label(xalign=0)
+        self.rate.get_style_context().add_class("dim")
+        speed_bar = Gtk.Box(spacing=8)
+        for widget in (Gtk.Label(label="Scan speed"), self.slower,
+                       self.speed_label, self.faster, self.rate):
+            speed_bar.pack_start(widget, False, False, 0)
+        self.details = Gtk.Label(xalign=0, wrap=True, selectable=True)
+
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=8)
+        box.pack_start(self.details, False, False, 0)
+        box.pack_start(speed_bar, False, False, 0)
         box.pack_start(charts, True, True, 0)
         box.pack_start(bar, False, False, 0)
         box.pack_start(table, True, True, 0)
         self.add(box)
         self.connect("destroy", lambda _w: self._close_stream())
+        self.show_speed(0)
         self.add_sample(net)
+        self.set_focus(self.faster)
+        timer = GLib.timeout_add(1000, self._show_rate)
+        self.connect("destroy", lambda _w: GLib.source_remove(timer))
+
+    def _step(self, change):
+        speed = max(0, min(len(SPEEDS) - 1, self.speed + change))
+        self.request(speed)
+
+    def request(self, speed):
+        """Ask the main window for a speed; it answers with show_speed()."""
+        self.on_speed(self, speed, SPEEDS[speed][1])
+
+    def show_speed(self, speed):
+        self.speed = speed
+        self.arrivals.clear()
+        self.since = time.monotonic()
+        self.speed_label.set_text(SPEEDS[speed][0])
+        self.slower.set_sensitive(speed > 0)
+        self.faster.set_sensitive(speed < len(SPEEDS) - 1)
+        self._show_rate()
+
+    def _show_rate(self):
+        """What is really being received, which can be less than asked for."""
+        times, now = self.arrivals, time.monotonic()
+        quiet = now - (times[-1] if times else self.since)
+        if quiet > (3 if self.speed else 15):
+            text = f"nothing heard for {quiet:.0f} s"
+        elif self.speed and len(times) > 2:
+            text = f"receiving {(len(times) - 1) / (times[-1] - times[0]):.1f} per second"
+        else:
+            text = ""
+        self.rate.set_text(text)
+        return True
 
     def set_theme(self, theme):
         self.history.set_theme(theme)
         self.tracker.set_theme(theme)
 
     def add_sample(self, net):
+        self.arrivals.append(time.monotonic())
+        self.details.set_text(
+            f"{net.name}    {net.bssid}    {net.vendor or 'unknown vendor'}\n"
+            f"{net.security}    cipher {net.cipher or 'none'}    "
+            f"first seen {self._time(net.first_seen)}    "
+            f"last seen {self._time(net.last_seen)}")
         self.history.add(net.last_seen, net.signal)
         self.tracker.set_level(net.signal)
         count, total, low, high = self.levels
@@ -92,7 +162,7 @@ class TelemetryWindow(Gtk.Window):
             f"channel {net.channel_text}\n"
             f"min {low}   avg {(total + net.signal) / (count + 1):.0f}   max {high}")
         row = [net.bssid, net.name, net.signal,
-               net.last_seen.strftime("%m/%d/%Y %H:%M:%S")]
+               net.last_seen.strftime("%m/%d/%Y %H:%M:%S.%f")[:-5]]
         if not self.pause.get_active():
             at_top = self.scroll.get_value() < 5
             self.rows.prepend(row)
@@ -107,6 +177,11 @@ class TelemetryWindow(Gtk.Window):
             except OSError as error:
                 self._stream_off()
                 message(self, "Streaming save stopped", str(error))
+
+    @staticmethod
+    def _time(when):
+        today = when.date() == when.today().date()
+        return when.strftime("%H:%M:%S" if today else "%Y-%m-%d %H:%M:%S")
 
     def _suggest(self):
         name = re.sub(r"[^\w-]+", "_", self.rows[0][1]) if len(self.rows) else ""

@@ -137,7 +137,9 @@ class Scanner:
     def running(self):
         return self._stop is not None
 
-    def start(self, interface, freqs=(), admin=False):
+    def start(self, interface, freqs=(), admin=False, period=None):
+        """period: aim for one scan every so many seconds, instead of
+        resting PAUSE seconds after each."""
         self.stop()
         self.token += 1
         self._stop = threading.Event()
@@ -145,7 +147,7 @@ class Scanner:
         threading.Thread(
             target=self._work, daemon=True,
             args=(self.token, self._stop, self.helper, interface,
-                  list(freqs), admin)).start()
+                  list(freqs), admin, period)).start()
 
     def stop(self):
         if self._stop:
@@ -164,9 +166,10 @@ class Scanner:
 
     _lock = threading.Lock()
 
-    def _work(self, token, stop, helper, interface, freqs, admin):
+    def _work(self, token, stop, helper, interface, freqs, admin, period):
         busy = 0
         while not stop.is_set():
+            began = time.monotonic()
             try:
                 if admin and helper.ready:
                     with self._lock:    # a previous run may be mid-scan
@@ -181,8 +184,10 @@ class Scanner:
                 if not stop.is_set():
                     self.on_result(token, found)
             except Busy:
+                if not busy:
+                    busy_since = began
                 busy += 1
-                if busy >= 20 and not stop.is_set():
+                if began - busy_since > 10 and not stop.is_set():
                     self.on_error(token, "The WiFi adapter stays busy.")
                     return
             except ScanError as error:
@@ -193,7 +198,10 @@ class Scanner:
                 if not stop.is_set():
                     self.on_error(token, f"Unexpected problem: {error!r}")
                 return
-            stop.wait(self.PAUSE)
+            if period is None:
+                stop.wait(self.PAUSE)
+            else:       # always leave the radio a little time for traffic
+                stop.wait(max(0.02, period - (time.monotonic() - began)))
 
     @staticmethod
     def _standard(interface, stop):

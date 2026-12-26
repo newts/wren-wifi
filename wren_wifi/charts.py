@@ -7,7 +7,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, GObject, Gtk, Pango, PangoCairo  # noqa: E402
 
 from .channels import to_freq  # noqa: E402
 from .themes import dash, rgb, trace  # noqa: E402
@@ -229,10 +229,72 @@ class ChannelChart(Chart):
         return True
 
 
+class SparkCell(Gtk.CellRenderer):
+    """A small signal graph for one table row. Time runs to the right edge,
+    so the line of a network that is no longer heard drifts to the left."""
+
+    TOP_DBM, BOTTOM_DBM = -30, -95
+    MAX_GAP = 45        # seconds without a reading before the line breaks
+
+    key = GObject.Property(type=str, default="")
+
+    def __init__(self, networks, theme):
+        super().__init__()
+        self.networks = networks
+        self.theme = theme
+
+    def do_get_preferred_width(self, _widget):
+        return 120, 260
+
+    def do_get_preferred_height(self, _widget):
+        return 26, 26
+
+    def do_render(self, cr, _widget, _background, area, flags):
+        net = self.networks.items.get(self.key)
+        points = self.networks.history.get(self.key)
+        if not net or not points:
+            return
+        t = self.theme
+        left, right = area.x + 3, area.x + area.width - 5
+        top, bottom = area.y + 3, area.y + area.height - 3
+        start = self.networks.newest - self.networks.HISTORY
+
+        def place(when, dbm):
+            dbm = max(self.BOTTOM_DBM, min(self.TOP_DBM, dbm))
+            share = (self.TOP_DBM - dbm) / (self.TOP_DBM - self.BOTTOM_DBM)
+            return (left + (when - start) / self.networks.HISTORY * (right - left),
+                    top + share * (bottom - top))
+
+        cr.save()
+        cr.rectangle(area.x, area.y, area.width, area.height)
+        cr.clip()
+        cr.set_line_width(1)
+        cr.set_source_rgb(*rgb(t.grid))
+        cr.move_to(left, bottom + 0.5)
+        cr.line_to(right, bottom + 0.5)
+        cr.stroke()
+        selected = flags & Gtk.CellRendererState.SELECTED
+        cr.set_source_rgb(*rgb(t.on_accent if selected
+                               else trace(t, net.color_index)))
+        cr.set_line_width(2)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        previous = None
+        for when, dbm in points:
+            if previous is None or when - previous > self.MAX_GAP:
+                cr.move_to(*place(when, dbm))
+            else:
+                cr.line_to(*place(when, dbm))
+            previous = when
+        cr.stroke()
+        cr.arc(*place(*points[-1]), 2.5, 0, 2 * math.pi)
+        cr.fill()
+        cr.restore()
+
+
 class HistoryChart(Chart):
     """Signal of one network over the last samples."""
 
-    SAMPLES = 60
+    SAMPLES = 120
     LEFT, TOP, RIGHT, BOTTOM = 40, 28, 14, 34
 
     def __init__(self, theme):
@@ -255,7 +317,7 @@ class HistoryChart(Chart):
                   t.text, 11, bold=True)
         self.text(cr, "dBm", 5, 14, size=8)
         self.dbm_grid(cr, self.LEFT, self.TOP, right, bottom)
-        for n in range(0, self.SAMPLES + 1, 10):
+        for n in range(0, self.SAMPLES + 1, 20):
             self.text(cr, str(n or 1), self._x(max(0, n - 1)), bottom + 10,
                       align=0.5)
         self.text(cr, "Sample", (self.LEFT + right) / 2, height - 8,
@@ -281,7 +343,7 @@ class HistoryChart(Chart):
         index = round((x - self.LEFT) / step) if step else -1
         if 0 <= index < len(self.samples):
             when, dbm = self.samples[index]
-            return f"{dbm} dBm at {when:%H:%M:%S}"
+            return f"{dbm} dBm at {when:%H:%M:%S.%f}"[:-5]
         return ""
 
 
